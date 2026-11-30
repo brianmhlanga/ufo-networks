@@ -85,11 +85,25 @@
                     :options="locationOptions" 
                     optionLabel="label" 
                     optionValue="id"
+                    optionDisabled="outOfStock"
                     placeholder="Select Location" 
                     class="w-full"
                     :loading="loadingLocations"
                     @change="onLocationChange"
-                  />
+                  >
+                    <template #option="{ option }">
+                      <div
+                        class="flex w-full items-center justify-between gap-3"
+                        :class="{ 'text-gray-400': option.outOfStock }"
+                      >
+                        <span>{{ option.label }}</span>
+                        <span v-if="option.outOfStock" class="text-xs whitespace-nowrap">Out of stock</span>
+                      </div>
+                    </template>
+                  </Select>
+                  <small v-if="allOutOfStock" class="block mt-2 text-gray-500">
+                    Vouchers are currently out of stock at all locations. Please check back later.
+                  </small>
                 </div>
                 <div v-if="selectedLocation" class="mt-4 p-4 bg-blue-50 rounded-lg">
                   <div class="flex items-center space-x-3">
@@ -384,6 +398,10 @@ const mobileProviderOptions = ref([
   { label: 'OneMoney', value: 'onemoney' }
 ])
 
+const allOutOfStock = computed(() =>
+  locationOptions.value.length > 0 && locationOptions.value.every((loc) => loc.outOfStock)
+)
+
 const locationSubtitle = computed(() => {
   const details = selectedLocationDetails.value
   if (!details) return ''
@@ -408,9 +426,9 @@ const onLocationChange = async () => {
 const fetchLocations = async () => {
   try {
     loadingLocations.value = true
-    // Only locations that actually have available, in-window vouchers. A buyer must never be able
-    // to select a sold-out location and reach a checkout that can only fail.
-    const response: any = await $fetch('/api/locations/with-vouchers')
+    // List every location, but disable the ones without available, in-window vouchers. A buyer must
+    // never be able to select a sold-out location and reach a checkout that can only fail.
+    const response: any = await $fetch('/api/locations/with-vouchers', { params: { all: 1 } })
 
     if (response.success) {
       locationOptions.value = response.data.map((location: any) => ({
@@ -421,7 +439,10 @@ const fetchLocations = async () => {
         label: location.town
           ? `${location.name} – ${location.town}`
           : location.name,
+        outOfStock: !(location.totalVouchers > 0),
       }))
+      // In-stock locations first; the sort is stable, so each group stays alphabetical.
+      locationOptions.value.sort((a, b) => Number(a.outOfStock) - Number(b.outOfStock))
     }
   } catch (error) {
     console.error('Error fetching locations:', error)
@@ -634,7 +655,7 @@ onMounted(async () => {
   await fetchLocations()
 
   const locationId = route.query.location as string | undefined
-  if (locationId && locationOptions.value.some((loc) => loc.id === locationId)) {
+  if (locationId && locationOptions.value.some((loc) => loc.id === locationId && !loc.outOfStock)) {
     selectedLocation.value = locationId
     await onLocationChange()
   }
